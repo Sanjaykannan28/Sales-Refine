@@ -1,0 +1,6 @@
+{
+  "name": "SalesLift",
+  "description": "Enterprise Marketing Mix Modeling and budget optimization platform with real statistical modeling, saturation analysis, interactive budget planning, AI analyst, and PDF reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

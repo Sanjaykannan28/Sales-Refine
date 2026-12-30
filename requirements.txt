@@ -1,0 +1,11 @@
+# Optional Python MMM reference dependencies (NOT required by the production container).
+# Note: Full PyMC + PyTensor MCMC sampling typically requires 600 MB–1.5 GB RAM and
+# exceeds Render's 512 MB free tier. SalesLift's production server executes its native
+# TypeScript Adstock-Hill Ridge & Empirical-Bayes Hierarchical MMM engine in Node 22 (<150 MB RAM).
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pandas>=2.2.0
+numpy>=1.26.0
+scipy>=1.13.0
+pymc>=5.16.0
+arviz>=0.19.0

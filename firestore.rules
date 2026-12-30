@@ -1,0 +1,280 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val == request.time;
+    }
+
+    function isValidIsoOrTimestamp(val) {
+      return (val is string && val.size() >= 10 && val.size() <= 40) || val is timestamp;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && isValidIsoOrTimestamp(data.updatedAt);
+    }
+
+    function isValidSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'settings', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'settings', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.settings is map
+        && data.settings.keys().size() <= 30
+        && isValidIsoOrTimestamp(data.updatedAt);
+    }
+
+    function isValidProject(data, userId, projectId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'description', 'isFavorite', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'isFavorite', 'activeDatasetId', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == projectId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 600
+        && data.isFavorite is bool
+        && (!('activeDatasetId' in data) || data.activeDatasetId == null || isValidId(data.activeDatasetId))
+        && isValidIsoOrTimestamp(data.createdAt)
+        && isValidIsoOrTimestamp(data.updatedAt);
+    }
+
+    function isValidDataset(data, userId, projectId, datasetId) {
+      return data.keys().hasAll(['id', 'ownerId', 'projectId', 'name', 'originalFilename', 'rowCount', 'chunkCount', 'columns', 'regions', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'projectId', 'name', 'originalFilename', 'rowCount', 'chunkCount', 'columns', 'dateMin', 'dateMax', 'regions', 'version', 'mapping', 'validation', 'versions', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == datasetId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 240
+        && data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 100000
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 250
+        && data.version is int && data.version >= 1 && data.version <= 500
+        && data.columns is list && data.columns.size() <= 120
+        && data.regions is list && data.regions.size() <= 200
+        && (!('dateMin' in data) || data.dateMin == null || (data.dateMin is string && data.dateMin.size() <= 40))
+        && (!('dateMax' in data) || data.dateMax == null || (data.dateMax is string && data.dateMax.size() <= 40))
+        && (!('mapping' in data) || data.mapping == null || data.mapping is map)
+        && (!('validation' in data) || data.validation == null || data.validation is map)
+        && (!('versions' in data) || (data.versions is list && data.versions.size() <= 100))
+        && isValidIsoOrTimestamp(data.createdAt)
+        && isValidIsoOrTimestamp(data.updatedAt);
+    }
+
+    function isValidDatasetChunk(data, userId, projectId, datasetId) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'chunkIndex', 'rows'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'chunkIndex', 'rows'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.projectId is string && data.projectId == projectId
+        && data.datasetId is string && data.datasetId == datasetId
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 250
+        && data.rows is list && data.rows.size() <= 450;
+    }
+
+    function isValidModel(data, userId, projectId, modelId) {
+      return data.keys().hasAll(['id', 'ownerId', 'projectId', 'datasetId', 'name', 'modelType', 'status', 'config', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'projectId', 'datasetId', 'name', 'modelType', 'status', 'progress', 'stageMessage', 'config', 'metrics', 'results', 'errorMessage', 'startedAt', 'completedAt', 'createdAt'])
+        && data.id is string && data.id == modelId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.projectId is string && data.projectId == projectId
+        && data.datasetId is string && data.datasetId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.modelType in ['national', 'hierarchical']
+        && data.status in ['queued', 'running', 'completed', 'failed']
+        && data.config is map
+        && (!('progress' in data) || (data.progress is number && data.progress >= 0 && data.progress <= 100))
+        && (!('stageMessage' in data) || (data.stageMessage is string && data.stageMessage.size() <= 300))
+        && (!('metrics' in data) || data.metrics == null || data.metrics is map)
+        && (!('results' in data) || data.results == null || data.results is map)
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && (!('startedAt' in data) || data.startedAt == null || isValidIsoOrTimestamp(data.startedAt))
+        && (!('completedAt' in data) || data.completedAt == null || isValidIsoOrTimestamp(data.completedAt))
+        && isValidIsoOrTimestamp(data.createdAt);
+    }
+
+    function isValidScenario(data, userId, projectId, scenarioId) {
+      return data.keys().hasAll(['id', 'ownerId', 'projectId', 'modelId', 'name', 'scenarioType', 'totalBudget', 'allocations', 'results', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'projectId', 'modelId', 'name', 'scenarioType', 'totalBudget', 'planningStart', 'planningEnd', 'allocations', 'constraints', 'results', 'analysisConfig', 'datasetFingerprint', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == scenarioId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.projectId is string && data.projectId == projectId
+        && data.modelId is string && isValidId(data.modelId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.scenarioType in ['optimized', 'manual', 'baseline', 'analysis']
+        && data.totalBudget is number && data.totalBudget >= 0
+        && data.allocations is map
+        && data.results is map
+        && (!('planningStart' in data) || data.planningStart == null || (data.planningStart is string && data.planningStart.size() <= 40))
+        && (!('planningEnd' in data) || data.planningEnd == null || (data.planningEnd is string && data.planningEnd.size() <= 40))
+        && (!('constraints' in data) || data.constraints == null || (data.constraints is list && data.constraints.size() <= 100))
+        && (!('analysisConfig' in data) || data.analysisConfig == null || data.analysisConfig is map)
+        && (!('datasetFingerprint' in data) || data.datasetFingerprint == null || (data.datasetFingerprint is string && data.datasetFingerprint.size() <= 500))
+        && (!('updatedAt' in data) || data.updatedAt == null || isValidIsoOrTimestamp(data.updatedAt))
+        && isValidIsoOrTimestamp(data.createdAt);
+    }
+
+    function isValidAiMessage(data, userId, projectId, messageId) {
+      return data.keys().hasAll(['id', 'ownerId', 'projectId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'projectId', 'role', 'content', 'contextSummary', 'createdAt'])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.projectId is string && data.projectId == projectId
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && (!('contextSummary' in data) || data.contextSummary == null || (data.contextSummary is string && data.contextSummary.size() <= 400))
+        && isValidIsoOrTimestamp(data.createdAt);
+    }
+
+    function parentProjectExists(userId, projectId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId));
+    }
+
+    function parentDatasetExists(userId, projectId, datasetId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)/datasets/$(datasetId));
+    }
+
+    // Strict owner-only user tree
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerifiedOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isVerifiedOwner(userId) && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      match /settings/{settingId} {
+        allow get: if isValidId(settingId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(settingId) && isVerifiedOwner(userId) && isValidSettings(incoming(), userId);
+        allow update: if isValidId(settingId) && isVerifiedOwner(userId) && isValidSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedAt']);
+        allow delete: if isValidId(settingId) && isVerifiedOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow get: if isValidId(projectId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(projectId) && isVerifiedOwner(userId) && isValidProject(incoming(), userId, projectId);
+        allow update: if isValidId(projectId) && isVerifiedOwner(userId) && isValidProject(incoming(), userId, projectId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'isFavorite', 'activeDatasetId', 'updatedAt']);
+        allow delete: if isValidId(projectId) && isVerifiedOwner(userId);
+
+        match /datasets/{datasetId} {
+          allow get: if isValidId(datasetId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(datasetId) && isVerifiedOwner(userId)
+            && isValidDataset(incoming(), userId, projectId, datasetId)
+            && parentProjectExists(userId, projectId);
+          allow update: if isValidId(datasetId) && isVerifiedOwner(userId)
+            && isValidDataset(incoming(), userId, projectId, datasetId)
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().projectId == existing().projectId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'originalFilename', 'rowCount', 'chunkCount', 'columns', 'dateMin', 'dateMax', 'regions', 'version', 'mapping', 'validation', 'versions', 'updatedAt']);
+          allow delete: if isValidId(datasetId) && isVerifiedOwner(userId);
+
+          match /chunks/{chunkId} {
+            allow get: if isValidId(chunkId) && isOwner(userId);
+            allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+            allow create: if isValidId(chunkId) && isVerifiedOwner(userId)
+              && isValidDatasetChunk(incoming(), userId, projectId, datasetId)
+              && parentDatasetExists(userId, projectId, datasetId);
+            allow update: if isValidId(chunkId) && isVerifiedOwner(userId)
+              && isValidDatasetChunk(incoming(), userId, projectId, datasetId)
+              && incoming().ownerId == existing().ownerId
+              && incoming().projectId == existing().projectId
+              && incoming().datasetId == existing().datasetId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'rows']);
+            allow delete: if isValidId(chunkId) && isVerifiedOwner(userId);
+          }
+        }
+
+        match /models/{modelId} {
+          allow get: if isValidId(modelId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(modelId) && isVerifiedOwner(userId)
+            && isValidModel(incoming(), userId, projectId, modelId)
+            && parentProjectExists(userId, projectId);
+          allow update: if isValidId(modelId) && isVerifiedOwner(userId)
+            && isValidModel(incoming(), userId, projectId, modelId)
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().projectId == existing().projectId
+            && incoming().createdAt == existing().createdAt
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'progress', 'stageMessage', 'metrics', 'results', 'errorMessage', 'completedAt']);
+          allow delete: if isValidId(modelId) && isVerifiedOwner(userId);
+        }
+
+        match /scenarios/{scenarioId} {
+          allow get: if isValidId(scenarioId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(scenarioId) && isVerifiedOwner(userId)
+            && isValidScenario(incoming(), userId, projectId, scenarioId)
+            && parentProjectExists(userId, projectId);
+          allow update: if isValidId(scenarioId) && isVerifiedOwner(userId)
+            && isValidScenario(incoming(), userId, projectId, scenarioId)
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().projectId == existing().projectId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'totalBudget', 'planningStart', 'planningEnd', 'allocations', 'constraints', 'results', 'analysisConfig', 'datasetFingerprint', 'updatedAt']);
+          allow delete: if isValidId(scenarioId) && isVerifiedOwner(userId);
+        }
+
+        match /aiMessages/{messageId} {
+          allow get: if isValidId(messageId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(messageId) && isVerifiedOwner(userId)
+            && isValidAiMessage(incoming(), userId, projectId, messageId)
+            && parentProjectExists(userId, projectId);
+          allow update: if false;
+          allow delete: if isValidId(messageId) && isVerifiedOwner(userId);
+        }
+      }
+    }
+  }
+}
